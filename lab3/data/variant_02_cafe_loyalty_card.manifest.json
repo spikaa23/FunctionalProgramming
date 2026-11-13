@@ -1,0 +1,18 @@
+{
+  "variantId": 2,
+  "slug": "cafe_loyalty_card",
+  "rows": 500000,
+  "seed": 2000048,
+  "errorRate": 0.05,
+  "rowOutcomes": {
+    "valid": 475098,
+    "type_int_malformed": 5488,
+    "type_positive_int_violation": 5753,
+    "type_money_malformed": 3742,
+    "type_money_non_positive": 3726,
+    "column_count": 2073,
+    "unknown_event": 2835,
+    "empty_event": 1285
+  },
+  "csv": "generated\\variant_02_cafe_loyalty_card.csv"
+}
