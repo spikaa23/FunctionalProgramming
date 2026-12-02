@@ -2,51 +2,39 @@ package runner.bots
 
 import runner.*
 
-/** Рефлексивний бот (поки що на випадковій моделі моторики). Студенти замінюють
-  * цю реалізацію на чисті патерн-матчинги в Лекції 2.
-  */
-
 class ReflexBot(seed: Long = 202L) extends CyberBot:
-  override def name: String = "ReflexBot"
+    override def name: String = "ReflexBot"
 
-  override def decide(observation: Observation): Action = {
-    val currentLane = observation.hero.lane
-    val nextSlice = observation.upcoming.head 
+    override def decide(observation: Observation): Action =
+        observation.upcoming.headOption match
+            case None => Action.KeepRunning
 
-    val obstaclesAhead: List[Height] = Height.values.filter { height =>
-        nextSlice.hasObstacleAt(currentLane, height)
-    }.toList
+            case Some(nextSlice) =>
+                val lane = observation.hero.lane
 
-    def isLaneSafeToMove(lane: Lane): Boolean =
-        !nextSlice.hasObstacleAt(lane, Height.Low) && !nextSlice.hasObstacleAt(lane, Height.Mid)
+                val has0 = nextSlice.hasObstacleAt(lane, Height.Low)
+                val has1 = nextSlice.hasObstacleAt(lane, Height.Mid)
+                val has2 = nextSlice.hasObstacleAt(lane, Height.High)
+
+                (has0, has1, has2) match
+                    case (false, false, false) => 
+                        if nextSlice.coinAt(lane, Height.High).isDefined &&
+                            nextSlice.coinAt(lane, Height.Low).isEmpty &&
+                            nextSlice.coinAt(lane, Height.Mid).isEmpty
+                        then Action.Jump
+                        else Action.KeepRunning
+                    case (false, false, _) => Action.KeepRunning
+                    case (false, true, _) => Action.Duck
+                    case (true, _, false) => Action.Jump
+                    case (true, _, true) => chooseSafeLane(nextSlice, lane)
     
-    def chooseSafeNeighbourLane(lane: Lane): Action = lane match
-        case Lane.Left => Action.MoveRight
-        case Lane.Right => Action.MoveLeft
-        case Lane.Center => 
-            if isLaneSafeToMove(Lane.Left) then Action.MoveLeft
-            else Action.MoveRight
-    
-    val intendedAction = obstaclesAhead.sortBy(_.level) match
-        case List(Height.Low, Height.High) | List(Height.Low, Height.Mid, Height.High) =>
-            chooseSafeNeighbourLane(currentLane)
-        
-        case List(Height.Low) | List(Height.Low, Height.Mid) =>
-            Action.Jump
-        
-        case List(Height.Mid) | List(Height.Mid, Height.High) =>
-            Action.Duck
-        
-        case List(Height.High) =>
-            Action.KeepRunning
-        
-        case _ =>
-            Action.KeepRunning
+    private def chooseSafeLane(slice: TunnelSlice, currentLane: Lane): Action =
+        currentLane match
+            case Lane.Left => Action.MoveRight
 
-    val finalAction = (intendedAction, currentLane) match
-        case (Action.MoveLeft, Lane.Left) => Action.KeepRunning
-        case (Action.MoveRight, Lane.Right) => Action.KeepRunning
-        case (action, _) => action
+            case Lane.Right => Action.MoveLeft
 
-    finalAction
-}
+            case Lane.Center =>
+                if BotPhysics.isSafe(slice, Lane.Left, Stance.Running) then Action.MoveLeft
+                else if BotPhysics.isSafe(slice, Lane.Right, Stance.Running) then Action.MoveRight
+                else Action.MoveLeft

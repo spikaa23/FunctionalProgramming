@@ -2,35 +2,47 @@ package runner.bots
 
 import runner.*
 
-/**
- * Ансамблевий автопілот, який ухвалює рішення за мажоритарним правилом (Majority Voting).
- *
- * Опитує трьох ботів (GreedyBot, ReflexBot, StrategicBot).
- * Якщо хоча б 2 боти проголосували за одну й ту саму дію — обирається вона.
- * Якщо голоси розділилися порівну (1:1:1) — обирається пріоритетна дія першого бота.
- */
 class MajorityBot(val bots: List[CyberBot]) extends CyberBot:
+    def this(seed: Long = 2026L) = this(List(
+        new StrategicBot(seed + 303L),
+        new ReflexBot(seed + 202L),
+        new GreedyBot(seed + 101L)
+    ))
 
-  def this(seed: Long = 2026L) = this(List(
-    new GreedyBot(seed + 101L),
-    new ReflexBot(seed + 202L),
-    new StrategicBot(seed + 303L)
-  ))
+    private val fastReflex = new ReflexBot(0L)
 
-  override def name: String = "MajorityEnsembleBot"
+    private val FastPathBudgetNanos: Long = 220_000L
+    override def name: String = "MajorityEnsembleBot"
+    
+    override def decide(observation: Observation): Action =
+        if observation.timeBudgetNanos < FastPathBudgetNanos then
+            fastReflex.decide(observation)
+        else
+            observation.upcoming.headOption match
+                case None => Action.KeepRunning
 
-  override def decide(observation: Observation): Action =
-    val votes = bots.map(_.decide(observation))
+                case Some(nextSlice) =>
+                    val currentLane = observation.hero.lane
 
-    // Підрахунок голосів
-    val grouped = votes.groupBy(identity).view.mapValues(_.size).toMap
+                    val safeVotes: List[Action] = bots
+                        .map(_.decide(observation))
+                        .filter(action => BotPhysics.isActionSafe(nextSlice, currentLane, action))
+                    
+                    safeVotes match
+                        case Nil => fastReflex.decide(observation)
+                        case a :: Nil => a
+                        case a :: _ :: Nil => a
+                        case a :: b :: c :: Nil =>
+                            if b == c then b else a
+                        case _ =>
+                            val bestOption = safeVotes
+                                .groupBy(identity)
+                                .view
+                                .mapValues(_.size)
+                                .maxByOption(_._2)
+                        
+                            bestOption match
+                                case Some((winnerAction, maxVotes)) if maxVotes >= 2 => winnerAction
 
-    // Знаходимо дію з максимальною кількістю голосів
-    val (winnerAction, maxVotes) = grouped.maxBy(_._2)
-
-    if maxVotes >= 2 then
-      // Мажоритарна перемога (2:1 або 3:0)
-      winnerAction
-    else
-      // Нічия (1:1:1) — обираємо голос першого бота
-      votes.headOption.getOrElse(Action.KeepRunning)
+                                case _ => safeVotes.headOption.getOrElse(fastReflex.decide(observation))
+                        
